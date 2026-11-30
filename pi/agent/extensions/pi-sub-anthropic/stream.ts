@@ -30,6 +30,7 @@ import {
 	calculateCost,
 	createAssistantMessageEventStream,
 } from "@earendil-works/pi-ai";
+import { repairToolPairing } from "./tool-pairing";
 import nodeCrypto from "node:crypto";
 import fs from "node:fs";
 import {
@@ -605,9 +606,12 @@ export function createPiSubAnthropicStream(config: PiSubStreamConfig = {}) {
 
 				// On OAuth the harness prompt is relocated into a leading
 				// <system-reminder> user turn (see relocateSystemPromptForOAuth).
+				// Tool-call pairing is repaired first (pi-ai's transformMessages
+				// isn't exported to extensions); see tool-pairing.ts.
+				const pairedContext = { ...context, messages: repairToolPairing(context.messages) };
 				const outboundMessages = oauth
-					? relocateSystemPromptForOAuth(context)
-					: context.messages;
+					? relocateSystemPromptForOAuth(pairedContext)
+					: pairedContext.messages;
 
 				const body: Record<string, unknown> = {
 					model: model.id,

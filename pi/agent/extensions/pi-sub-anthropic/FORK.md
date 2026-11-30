@@ -27,6 +27,17 @@ provider registers twice.
     cache (the prefix is changing between turns).
   Replayed over ~35k recorded requests: it fired on the first request of 294 of
   352 pre-fix sessions and never on healthy ones.
+- **Tool-call pairing repair** (`tool-pairing.ts`, applied in `stream.ts`
+  before `convertMessages`). pi's built-in providers run history through
+  pi-ai's `transformMessages`, which this fork skipped (pi doesn't export it to
+  extensions). An abort mid-stream (restart, interrupt, stop, timeout) left an
+  assistant message with a tool call and no result, and every later request
+  failed with `tool_use ids were found without tool_result blocks`. Now, before
+  each request: an aborted/errored assistant message with an unanswered call is
+  dropped (with any partial results after it), any other unanswered call gets an
+  error `tool_result`, and orphan/duplicate results are dropped. A history that
+  needs no repair is passed through as the same array, so the request and its
+  cache prefix are unchanged. Tests: `pi/tests/pi-sub-anthropic-tool-pairing.test.ts`.
 - **Regression tests** in `pi/tests/pi-sub-anthropic-cache.test.ts` send
   agent-loop requests through the real stream with a fake `fetch` and check
   the breakpoint layout, including that each request reads the previous one
@@ -36,6 +47,6 @@ provider registers twice.
 ## Updating from upstream
 
 Diff a new upstream release against 0.1.11, carry its changes over by hand, keep
-the fix above (or drop it if upstream fixed the same bug), and bump the version
+the fixes above (or drop it if upstream fixed the same bug), and bump the version
 at the top of this file. Restart pi afterwards; `/reload` doesn't re-import
 providers.
