@@ -60,7 +60,14 @@ type ModelSpec = {
 	name: string;
 	contextWindow: number;
 	maxTokens: number;
-	cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
+	cost: {
+		input: number;
+		output: number;
+		cacheRead: number;
+		cacheWrite: number;
+		/** Long-prompt pricing: applies when total request input exceeds `inputTokensAbove`. */
+		tiers?: { inputTokensAbove: number; input: number; output: number; cacheRead: number; cacheWrite: number }[];
+	};
 	/** pi level -> Anthropic effort; null hides a level. Mirrors pi's anthropic catalog. */
 	thinkingLevelMap?: ThinkingLevelMap;
 	compat?: Record<string, unknown>;
@@ -188,6 +195,22 @@ const MODELS: ModelSpec[] = [
 		maxTokens: 64000,
 		cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
 		compat: { supportsStrictTools: true },
+	},
+	{
+		id: "claude-haiku-5-5",
+		name: "Claude Haiku 5.5 (pi-sub)",
+		contextWindow: 1000000,
+		maxTokens: 128000,
+		cost: {
+			input: 0.1,
+			output: 0.5,
+			cacheRead: 0.01,
+			cacheWrite: 0.125,
+			tiers: [{ inputTokensAbove: 100000, input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625 }],
+		},
+		// Unlike Sonnet/Opus 5.5, thinking can be turned off (only at low/medium/high effort).
+		thinkingLevelMap: { minimal: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" },
+		compat: { forceAdaptiveThinking: true, supportsTemperature: false, supportsStrictTools: true },
 	},
 	{
 		id: "claude-haiku-4-5",
