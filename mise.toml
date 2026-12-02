@@ -71,6 +71,21 @@ if [ "$(uname)" = "Darwin" ]; then
     fi
     rm -rf "$rex_tmp"
   fi
+  # Make Rex the system default terminal: .command/.sh/.tool files, executables
+  # and ssh:// / x-man-page:// links open in a new Rex window, not Terminal.app.
+  # Rex.app doesn't run files it's asked to open, so the handler is a small
+  # applet (~/Applications/Rex Launcher.app, rebuilt only when rex/launcher
+  # changes) that runs them via `rex run`. Setting the defaults skips handlers
+  # already set; macOS asks to confirm each change. Needs the Xcode CLT for
+  # `swift` (checked first: /usr/bin/swift would otherwise pop the CLT installer).
+  if ls -d /Applications/Rex*.app >/dev/null 2>&1; then
+    if sh "${MISE_PROJECT_ROOT:-$PWD}/rex/launcher/build.sh" && xcode-select -p >/dev/null 2>&1; then
+      swift "${MISE_PROJECT_ROOT:-$PWD}/rex/set-default-terminal.swift" ||
+        echo "warn: could not make Rex the default terminal" >&2
+    else
+      echo "warn: skipped Rex default terminal (launcher build failed or no Xcode CLT)" >&2
+    fi
+  fi
   mkdir -p "$HOME/.config/ghostty"
   ghostty_source="${MISE_PROJECT_ROOT:-$PWD}/ghostty/config"
   ghostty_target="$HOME/.config/ghostty/config"
