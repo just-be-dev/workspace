@@ -138,8 +138,39 @@ function convertMessages(messages: Message[], isOAuth: boolean): unknown[] {
 	const params: any[] = [];
 	const nameFor = (name: string) => (isOAuth ? applyClaudeToolPrefix(name) : name);
 
+	// Mid-conversation system messages (see foldTranscriptSystemMessages) are held
+	// back and sent as a <system-reminder> user turn directly before the next
+	// assistant message, or at the end. Anthropic needs `tool_result` blocks right
+	// after their `tool_use`, so they can't go between the two. pi's built-in
+	// anthropic provider places them the same way. The reminder joins the user
+	// turn before it, if there is one, so the roles keep alternating.
+	const pendingReminders: string[] = [];
+	const flushReminders = () => {
+		if (pendingReminders.length === 0) return;
+		const blocks = pendingReminders.map((text) => ({
+			type: "text" as const,
+			text: `<system-reminder>\n${sanitizeSurrogates(text)}\n</system-reminder>`,
+		}));
+		pendingReminders.length = 0;
+		const last = params.at(-1);
+		if (last?.role === "user") {
+			if (typeof last.content === "string") last.content = [{ type: "text", text: last.content }];
+			last.content.push(...blocks);
+		} else params.push({ role: "user", content: blocks });
+	};
+
 	for (let i = 0; i < messages.length; i++) {
 		const msg = messages[i];
+		const role = (msg as { role: string }).role;
+
+		if (role === "system") {
+			// SAFETY: role is "system", and pi >= 0.99 transcript system messages have
+			// the TranscriptSystemMessage shape; the pi-ai types here predate it.
+			const text = renderSystemMessageUpdate(msg as unknown as TranscriptSystemMessage);
+			if (text.length > 0) pendingReminders.push(text);
+			continue;
+		}
+		if (role === "assistant") flushReminders();
 
 		if (msg.role === "user") {
 			if (typeof msg.content === "string") {
@@ -203,7 +234,14 @@ function convertMessages(messages: Message[], isOAuth: boolean): unknown[] {
 			];
 			// Anthropic requires consecutive tool results to share one user turn.
 			let j = i + 1;
-			while (j < messages.length && messages[j].role === "toolResult") {
+			while (j < messages.length && (messages[j].role === "toolResult" || (messages[j].role as string) === "system")) {
+				if ((messages[j].role as string) === "system") {
+					// SAFETY: role is "system" (see the role check at the top of the loop).
+					const text = renderSystemMessageUpdate(messages[j] as unknown as TranscriptSystemMessage);
+					if (text.length > 0) pendingReminders.push(text);
+					j++;
+					continue;
+				}
 				const next = messages[j] as ToolResultMessage;
 				toolResults.push({
 					type: "tool_result",
@@ -217,6 +255,7 @@ function convertMessages(messages: Message[], isOAuth: boolean): unknown[] {
 			params.push({ role: "user", content: toolResults });
 		}
 	}
+	flushReminders();
 
 	applyMessageCacheBreakpoints(params);
 	return params;
@@ -486,11 +525,26 @@ type TranscriptSystemMessage = {
  * `messages` instead. Without this fold the request goes out with no tools and
  * no pi prompt, and the model truthfully reports that it has no tools.
  *
- * Mirrors pi-ai's `getCurrentSystemMessage` + `getSystemMessageText`: every
- * system message's content is appended in order, `sections` are patched by name
- * (null removes), tools are replayed (removals then additions), and the rendered
- * prompt is the content followed by the surviving sections. A context with no
- * system messages (pi <= 0.98) is returned unchanged.
+ * Only the LEADING system messages (before the first user/assistant/tool
+ * message) are folded into `systemPrompt`, mirroring pi-ai's
+ * `getCurrentSystemMessage` + `getSystemMessageText`: content appended in order,
+ * `sections` patched by name (null removes), rendered as content followed by
+ * the surviving sections.
+ *
+ * Later system messages stay in `messages`; `convertMessages` sends each as a
+ * `<system-reminder>` user turn where it happened (what pi's built-in provider
+ * does with `supportsMidConvoSystemMessages`). Folding them into the leading
+ * prompt, as this fork used to, rewrote the very start of the request whenever
+ * pi appended a section update mid-session: a changed AGENTS.md
+ * (`project_context`), the context-mode note after a restart (`context_mode`),
+ * an MCP server's instructions (`mcp_servers`). Every such update invalidated the
+ * whole cached conversation; after a Helm restart that billed ~80-95k tokens as
+ * cache writes on the next request instead of reading them.
+ *
+ * Tools are still replayed over every system message (removals then additions):
+ * Anthropic has no mid-conversation tool declaration here, so a changed tool set
+ * still changes the prefix. A context with no system messages (pi <= 0.98) is
+ * returned unchanged.
  */
 export function foldTranscriptSystemMessages(context: Context): Context {
 	const all = context.messages as readonly { role: string }[];
@@ -499,30 +553,57 @@ export function foldTranscriptSystemMessages(context: Context): Context {
 	const content: string[] = context.systemPrompt ? [context.systemPrompt] : [];
 	const sections = new Map<string, string>();
 	const tools = new Map<string, Tool>((context.tools ?? []).map((t) => [t.name, t]));
-	for (const m of all) {
-		if (m.role !== "system") continue;
+	const lead = all.findIndex((m) => m.role !== "system");
+	const leading = lead < 0 ? all.length : lead;
+	all.forEach((m, i) => {
+		if (m.role !== "system") return;
 		const sys = m as TranscriptSystemMessage;
-		const text =
-			typeof sys.content === "string"
-				? sys.content
-				: sys.content.filter((b) => b.type === "text").map((b) => b.text).join("\n");
-		if (text.length > 0) content.push(text);
-		for (const [name, value] of Object.entries(sys.sections ?? {})) {
-			if (value === null) sections.delete(name);
-			else sections.set(name, value);
+		if (i < leading) {
+			const text = systemContentText(sys);
+			if (text.length > 0) content.push(text);
+			for (const [name, value] of Object.entries(sys.sections ?? {})) {
+				if (value === null) sections.delete(name);
+				else sections.set(name, value);
+			}
 		}
 		for (const t of sys.toolsRemoved ?? []) tools.delete(t.name);
 		for (const t of sys.toolsAdded ?? []) tools.set(t.name, t);
-	}
+	});
 
 	const prompt = [content.join("\n\n"), ...sections.values()]
 		.filter((p) => p.length > 0)
 		.join("\n\n");
 	return {
 		systemPrompt: prompt || undefined,
-		messages: all.filter((m) => m.role !== "system") as Message[],
+		// SAFETY: later system messages are kept on purpose; convertMessages handles role "system".
+		messages: all.slice(leading) as unknown as Message[],
 		tools: tools.size > 0 ? [...tools.values()] : undefined,
 	};
+}
+
+function systemContentText(sys: TranscriptSystemMessage): string {
+	return typeof sys.content === "string"
+		? sys.content
+		: sys.content.filter((b) => b.type === "text").map((b) => b.text).join("\n");
+}
+
+/**
+ * Text of a mid-conversation system message, as pi-ai's
+ * `renderSystemMessageUpdate` renders it: its content, then one paragraph per
+ * section change. Tool changes have no text (they go into `tools`).
+ */
+export function renderSystemMessageUpdate(sys: TranscriptSystemMessage): string {
+	const parts: string[] = [];
+	const text = systemContentText(sys);
+	if (text.length > 0) parts.push(text);
+	for (const [name, value] of Object.entries(sys.sections ?? {})) {
+		parts.push(
+			value === null
+				? `Removed system prompt section "${name}".`
+				: `Updated system prompt section "${name}":\n\n${value}`,
+		);
+	}
+	return parts.join("\n\n");
 }
 
 export function createPiSubAnthropicStream(config: PiSubStreamConfig = {}) {

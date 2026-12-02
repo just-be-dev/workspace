@@ -203,3 +203,65 @@ describe("cache monitor", () => {
 		expect(mon.observe(sample(50, usage(20000, 30000, 0)))?.kind).toBe("uncached");
 	});
 });
+
+// pi >= 0.99 transcripts: the prompt and tools ride in `role: "system"` messages,
+// and pi appends section updates mid-session (a changed AGENTS.md, context-mode's
+// note after a restart, MCP server instructions). Folding those into the leading
+// prompt rewrote the start of the request and threw away the whole cache.
+describe("mid-conversation system messages", () => {
+	const lead = {
+		role: "system",
+		content: "You are a helpful harness. ".repeat(50),
+		sections: { project_context: "<project>v1</project>", context_mode: "<context_mode>a</context_mode>" },
+		toolsAdded: tools,
+		timestamp: 0,
+	};
+	const update = {
+		role: "system",
+		content: "",
+		sections: { context_mode: "<context_mode>b</context_mode>" },
+		timestamp: 1,
+	};
+	async function transcriptBody(messages: any[], apiKey: string): Promise<any> {
+		let body: any;
+		const fetch = async (_url: string, init: any) => {
+			body = JSON.parse(Buffer.from(init.body).toString());
+			const sse = [{ type: "message_start", message: { usage: {} } }, { type: "message_stop" }]
+				.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)
+				.join("");
+			return new Response(sse, { headers: { "content-type": "text/event-stream" } });
+		};
+		const stream: any = createPiSubAnthropicStream()(model, { messages } as any, { apiKey, fetch } as any);
+		await stream.done;
+		return body;
+	}
+
+	for (const [label, apiKey] of [
+		["OAuth", "sk-ant-oat01-test"],
+		["API key", "sk-ant-api03-test"],
+	] as const) {
+		test(`${label}: an update keeps the cached prefix and reaches the model in place`, async () => {
+			const before = [lead, ...history, ...turn(1), ...turn(2)];
+			const after = [...before, update, { role: "user", content: [{ type: "text", text: "continue" }] }];
+			const b1 = blocks(await transcriptBody(before, apiKey));
+			const body2 = await transcriptBody(after, apiKey);
+			const b2 = blocks(body2);
+			const anchor = b1.findLastIndex((b) => b.key.includes(":assistant:"));
+			expect(reusedPrefix(b1, b2)).toBeGreaterThanOrEqual(anchor + 1);
+			const text = JSON.stringify(body2.messages.at(-1));
+			expect(text).toContain("<system-reminder>");
+			expect(text).toContain('Updated system prompt section \\"context_mode\\"');
+			expect(JSON.stringify(body2.system ?? "") + JSON.stringify(body2.messages[0])).not.toContain("<context_mode>b");
+			expect(body2.tools.length).toBe(3);
+		});
+
+		test(`${label}: an update between tool results keeps them in one turn`, async () => {
+			const t = turn(3);
+			const body = await transcriptBody([lead, ...history, t[0], update, t[1]], apiKey);
+			const last = body.messages.at(-1);
+			expect(last.role).toBe("user");
+			expect(last.content[0].type).toBe("tool_result");
+			expect(JSON.stringify(last)).toContain("<system-reminder>");
+		});
+	}
+});
