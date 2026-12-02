@@ -262,7 +262,11 @@ export default function (pi: ExtensionAPI) {
 
 	// Prompt-cache health (see cache-health.ts). One monitor per runtime, and pi
 	// replaces the runtime per session, so state never leaks across sessions.
-	const cache = createCacheMonitor();
+	// With PI_CACHE_RETENTION=long the entries live 1h (stream.ts), so a miss
+	// after a 5-60 min gap is a real miss, not an expected expiry.
+	const cache = createCacheMonitor({
+		ttlMs: process.env.PI_CACHE_RETENTION === "long" ? 60 * 60_000 : 5 * 60_000,
+	});
 	const CACHE_STATUS = "pi-sub-cache";
 	pi.on("message_end", (event, ctx) => {
 		const message = event.message;

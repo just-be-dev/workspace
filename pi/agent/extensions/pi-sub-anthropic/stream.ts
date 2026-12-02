@@ -76,6 +76,39 @@ export function isOAuthToken(apiKey: string): boolean {
 	return apiKey.includes("sk-ant-oat");
 }
 
+export type CacheRetention = "none" | "short" | "long";
+export type CacheControl = { type: "ephemeral"; ttl?: "1h" };
+
+/**
+ * Prompt-cache retention, resolved as pi-ai's anthropic provider does
+ * (`resolveCacheRetention`): the `cacheRetention` stream option pi passes,
+ * else `PI_CACHE_RETENTION=long` from the option's `env` or the process, else
+ * "short".
+ */
+export function resolveCacheRetention(
+	options?: { cacheRetention?: CacheRetention; env?: Record<string, string | undefined> },
+): CacheRetention {
+	if (options?.cacheRetention) return options.cacheRetention;
+	const env = options?.env?.PI_CACHE_RETENTION || process.env.PI_CACHE_RETENTION;
+	return env === "long" ? "long" : "short";
+}
+
+/**
+ * The `cache_control` every breakpoint carries, mirroring pi-ai's
+ * `getCacheControl`: none → no breakpoints at all; long → `ttl: "1h"` (unless the
+ * model opts out with `compat.supportsLongCacheRetention: false`); short → the
+ * default 5-minute ephemeral entry. Every breakpoint of a request gets the same
+ * TTL, so Anthropic's rule that 1h entries precede 5m ones always holds. The 1h
+ * TTL is GA and needs no beta header, on API keys and OAuth alike.
+ */
+export function cacheControlFor(model: Model<any>, retention: CacheRetention): CacheControl | undefined {
+	if (retention === "none") return undefined;
+	const long =
+		retention === "long" &&
+		(model.compat as { supportsLongCacheRetention?: boolean } | undefined)?.supportsLongCacheRetention !== false;
+	return long ? { type: "ephemeral", ttl: "1h" } : { type: "ephemeral" };
+}
+
 function sanitizeSurrogates(text: string): string {
 	return text.replace(/[\uD800-\uDFFF]/g, "\uFFFD");
 }
@@ -134,7 +167,7 @@ function convertContentBlocks(content: (TextContent | ImageContent)[]): string |
 }
 
 /** Ported from omp's convertAnthropicMessages (tool naming differs from pi). */
-function convertMessages(messages: Message[], isOAuth: boolean): unknown[] {
+function convertMessages(messages: Message[], isOAuth: boolean, cacheControl: CacheControl | undefined): unknown[] {
 	const params: any[] = [];
 	const nameFor = (name: string) => (isOAuth ? applyClaudeToolPrefix(name) : name);
 
@@ -257,7 +290,7 @@ function convertMessages(messages: Message[], isOAuth: boolean): unknown[] {
 	}
 	flushReminders();
 
-	applyMessageCacheBreakpoints(params);
+	if (cacheControl) applyMessageCacheBreakpoints(params, cacheControl);
 	return params;
 }
 
@@ -276,12 +309,12 @@ function convertMessages(messages: Message[], isOAuth: boolean): unknown[] {
  *    newest assistant turn (which extensions never inject) gives the next request
  *    a stable prefix to hit.
  */
-function applyMessageCacheBreakpoints(params: any[]): void {
+function applyMessageCacheBreakpoints(params: any[], cacheControl: CacheControl): void {
 	const mark = (param: any): boolean => {
 		if (!param) return false;
 		if (typeof param.content === "string") {
 			if (!param.content) return false;
-			param.content = [{ type: "text", text: param.content, cache_control: { type: "ephemeral" } }];
+			param.content = [{ type: "text", text: param.content, cache_control: { ...cacheControl } }];
 			return true;
 		}
 		if (!Array.isArray(param.content)) return false;
@@ -290,7 +323,7 @@ function applyMessageCacheBreakpoints(params: any[]): void {
 			const block = param.content[k];
 			if (block.type === "thinking" || block.type === "redacted_thinking") continue;
 			if (block.type === "text" && !block.text) continue;
-			block.cache_control = { type: "ephemeral" };
+			block.cache_control = { ...cacheControl };
 			return true;
 		}
 		return false;
@@ -308,7 +341,7 @@ function applyMessageCacheBreakpoints(params: any[]): void {
 	}
 }
 
-function convertTools(tools: Tool[], isOAuth: boolean): unknown[] {
+function convertTools(tools: Tool[], isOAuth: boolean, cacheControl: CacheControl | undefined): unknown[] {
 	return tools.map((tool, idx) => {
 		const schema = (tool.parameters ?? {}) as any;
 		const entry: any = {
@@ -321,7 +354,7 @@ function convertTools(tools: Tool[], isOAuth: boolean): unknown[] {
 			},
 		};
 		// Cache the tool block: it is stable across a session.
-		if (idx === tools.length - 1) entry.cache_control = { type: "ephemeral" };
+		if (cacheControl && idx === tools.length - 1) entry.cache_control = { ...cacheControl };
 		return entry;
 	});
 }
@@ -359,12 +392,17 @@ function firstUserText(messages: Message[]): string {
  * On OAuth the caller's own system prompt is deliberately NOT appended here —
  * see `relocateSystemPromptForOAuth` for why and where it goes instead.
  */
-function buildSystemBlocks(context: Context, isOAuth: boolean): unknown[] | undefined {
+function buildSystemBlocks(
+	context: Context,
+	isOAuth: boolean,
+	cacheControl: CacheControl | undefined,
+): unknown[] | undefined {
+	const cache = cacheControl ? { cache_control: { ...cacheControl } } : {};
 	const userPrompt = context.systemPrompt ? sanitizeSurrogates(context.systemPrompt) : undefined;
 
 	if (!isOAuth) {
 		return userPrompt
-			? [{ type: "text", text: userPrompt, cache_control: { type: "ephemeral" } }]
+			? [{ type: "text", text: userPrompt, ...cache }]
 			: undefined;
 	}
 
@@ -372,7 +410,7 @@ function buildSystemBlocks(context: Context, isOAuth: boolean): unknown[] | unde
 		{ type: "text", text: createClaudeBillingHeader(firstUserText(context.messages)) },
 		{ type: "text", text: claudeCodeSystemInstruction },
 	];
-	blocks[1].cache_control = { type: "ephemeral" };
+	Object.assign(blocks[1], cache);
 	return blocks;
 }
 
@@ -639,6 +677,13 @@ export function createPiSubAnthropicStream(config: PiSubStreamConfig = {}) {
 				const oauth = isOAuthToken(apiKey);
 				const hasTools = !!context.tools?.length;
 				const thinkingRequested = !!(options?.reasoning && model.reasoning);
+				// pi-ai of the version this package typechecks against may lack these fields.
+				const cacheControl = cacheControlFor(
+					model,
+					resolveCacheRetention(
+						options as { cacheRetention?: CacheRetention; env?: Record<string, string | undefined> } | undefined,
+					),
+				);
 
 				// ---- headers (omp buildAnthropicHeaders, OAuth branch) ----
 				const betaHeader = buildBetaHeader(
@@ -696,12 +741,12 @@ export function createPiSubAnthropicStream(config: PiSubStreamConfig = {}) {
 
 				const body: Record<string, unknown> = {
 					model: model.id,
-					messages: convertMessages(outboundMessages, oauth),
+					messages: convertMessages(outboundMessages, oauth, cacheControl),
 				};
 
-				const systemBlocks = buildSystemBlocks(context, oauth);
+				const systemBlocks = buildSystemBlocks(context, oauth, cacheControl);
 				if (systemBlocks) body.system = systemBlocks;
-				if (hasTools) body.tools = convertTools(context.tools!, oauth);
+				if (hasTools) body.tools = convertTools(context.tools!, oauth, cacheControl);
 
 				if (oauth) {
 					body.metadata = { user_id: generateClaudeCloakingUserId() };

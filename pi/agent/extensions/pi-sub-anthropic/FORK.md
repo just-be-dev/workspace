@@ -38,6 +38,15 @@ provider registers twice.
   error `tool_result`, and orphan/duplicate results are dropped. A history that
   needs no repair is passed through as the same array, so the request and its
   cache prefix are unchanged. Tests: `pi/tests/pi-sub-anthropic-tool-pairing.test.ts`.
+- **Cache retention** (`stream.ts` `resolveCacheRetention`/`cacheControlFor`).
+  Mirrors pi-ai's anthropic provider: the `cacheRetention` stream option, else
+  `PI_CACHE_RETENTION=long`, picks the TTL. `long` sends `ttl: "1h"` on every
+  breakpoint (all four share one TTL, so the 1h-before-5m rule holds), `none`
+  sends no `cache_control`, default/short stays 5-minute. The 1h TTL is GA and
+  needs no beta header on either auth path. The cache monitor's expected-expiry
+  window follows the same env var. Upstream always sent plain `ephemeral`, so
+  Helm captains (started with `long`) re-wrote their whole history after any
+  5-60 min gap.
 - **Regression tests** in `pi/tests/pi-sub-anthropic-cache.test.ts` send
   agent-loop requests through the real stream with a fake `fetch` and check
   the breakpoint layout, including that each request reads the previous one

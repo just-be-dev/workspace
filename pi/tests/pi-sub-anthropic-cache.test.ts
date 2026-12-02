@@ -31,7 +31,7 @@ const tools = ["read", "bash", "edit"].map((name) => ({
 }));
 
 /** Send one request through the real provider stream and capture its JSON body. */
-async function requestBody(messages: any[], apiKey: string): Promise<any> {
+async function requestBody(messages: any[], apiKey: string, extra: Record<string, unknown> = {}): Promise<any> {
 	let body: any;
 	const fetch = async (_url: string, init: any) => {
 		body = JSON.parse(Buffer.from(init.body).toString());
@@ -47,12 +47,22 @@ async function requestBody(messages: any[], apiKey: string): Promise<any> {
 	const stream: any = createPiSubAnthropicStream()(
 		model,
 		{ systemPrompt: "You are a helpful harness. ".repeat(50), messages, tools } as any,
-		{ apiKey, fetch, reasoning: "high" } as any,
+		{ apiKey, fetch, reasoning: "high", ...extra } as any,
 	);
 	await stream.done;
 	const failed = stream.events.find((e: any) => e.type === "error");
 	if (failed) throw new Error(failed.error.errorMessage ?? "stream error");
 	return body;
+}
+
+/** Every cache_control in a request, in Anthropic's order: tools, system, messages. */
+function cacheControls(body: any): any[] {
+	const out: any[] = [];
+	for (const t of body.tools ?? []) if (t.cache_control) out.push(t.cache_control);
+	for (const s of body.system ?? []) if (s.cache_control) out.push(s.cache_control);
+	for (const m of body.messages)
+		if (Array.isArray(m.content)) for (const c of m.content) if (c.cache_control) out.push(c.cache_control);
+	return out;
 }
 
 type Block = { key: string; breakpoint: boolean };
@@ -154,6 +164,64 @@ for (const [label, apiKey] of [
 		});
 	});
 }
+
+describe("cache retention (PI_CACHE_RETENTION / cacheRetention)", () => {
+	const messages = [...history, ...turn(1), transient(2)];
+	const withEnv = async (value: string | undefined, run: () => Promise<void>) => {
+		const saved = process.env.PI_CACHE_RETENTION;
+		if (value === undefined) delete process.env.PI_CACHE_RETENTION;
+		else process.env.PI_CACHE_RETENTION = value;
+		try {
+			await run();
+		} finally {
+			if (saved === undefined) delete process.env.PI_CACHE_RETENTION;
+			else process.env.PI_CACHE_RETENTION = saved;
+		}
+	};
+
+	for (const [label, apiKey] of [
+		["OAuth", "sk-ant-oat01-test"],
+		["API key", "sk-ant-api03-test"],
+	] as const) {
+		test(`${label}: unset sends 5-minute breakpoints (no ttl)`, () =>
+			withEnv(undefined, async () => {
+				const cc = cacheControls(await requestBody(messages, apiKey));
+				expect(cc.length).toBe(4);
+				for (const c of cc) expect(c).toEqual({ type: "ephemeral" });
+			}),
+		);
+
+		test(`${label}: PI_CACHE_RETENTION=long puts ttl 1h on every breakpoint`, () =>
+			withEnv("long", async () => {
+				const body = await requestBody(messages, apiKey);
+				const cc = cacheControls(body);
+				expect(cc.length).toBe(4);
+				for (const c of cc) expect(c).toEqual({ type: "ephemeral", ttl: "1h" });
+				// The tail breakpoint lands on the transient string message too.
+				expect(body.messages.at(-1).content.at(-1).cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+			}),
+		);
+
+		test(`${label}: the cacheRetention option wins over the env var`, () =>
+			withEnv("long", async () => {
+				for (const c of cacheControls(await requestBody(messages, apiKey, { cacheRetention: "short" })))
+					expect(c).toEqual({ type: "ephemeral" });
+				const none = await requestBody(messages, apiKey, { cacheRetention: "none" });
+				expect(JSON.stringify(none)).not.toContain("cache_control");
+			}),
+		);
+
+		test(`${label}: cacheRetention long in the option, or in options.env, sends ttl 1h`, () =>
+			withEnv(undefined, async () => {
+				for (const extra of [{ cacheRetention: "long" }, { env: { PI_CACHE_RETENTION: "long" } }]) {
+					const cc = cacheControls(await requestBody(messages, apiKey, extra));
+					expect(cc.length).toBe(4);
+					for (const c of cc) expect(c.ttl).toBe("1h");
+				}
+			}),
+		);
+	}
+});
 
 describe("cache monitor", () => {
 	const t0 = Date.parse("2026-11-10T00:00:00Z");
