@@ -64,6 +64,14 @@ the shared MCP servers with the repo. Loose extension files remain symlinked. Se
 `mcp-auth.json`, `sessions/`, `npm/`, `trust.json` — stay in `~/.pi/agent/` and are
 never tracked.
 
+**pi-lens** runs on demand only. `pi/pi-lens.json` is symlinked to
+`~/.pi-lens/config.json` (read by every pi dir, Helm's included) and sets
+`lens.enabled: false` (no post-write runners, status lines, turn-end reports or
+blocker notices) plus `contextInjection.enabled: false`. The `lens_diagnostics`
+tool, its LSP queries and the pi-lens skills still work. `/lens-toggle`
+re-enables the automatic behaviour for one session. New sessions pick it up; a
+running session needs a restart.
+
 ### Pi sessions and machine-local defaults
 
 - `/clear` starts an empty session while keeping the current model and thinking

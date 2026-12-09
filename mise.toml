@@ -123,6 +123,9 @@ fi
 # sees the source files themselves as conflicts (same trap as skills below).
 "~/.pi/agent/extensions/*.ts" = "pi/agent/extensions/*.ts"
 "~/.pi/agent/extensions/pi-sub-anthropic" = "pi/agent/extensions/pi-sub-anthropic"
+# pi-lens: on-demand only (lens.enabled=false). Global file, so every pi dir,
+# including Helm's per-agent ones, picks it up.
+"~/.pi-lens/config.json" = "pi/pi-lens.json"
 # Skills are directory-shaped packages. Link each skill directory explicitly:
 # recursive symlink-each can follow an existing skill-directory symlink and create
 # self-referential SKILL.md links inside the source tree.
