@@ -1,7 +1,7 @@
 # workspace — single entry point. From a clone:
 #     ./install.sh
 # min_version pins a known-good mise; bump after `mise self-update`.
-min_version = "2026.12.5"
+min_version = "2026.12.6"
 
 [settings]
 experimental = true # required for `mise bootstrap` + [dotfiles]
