@@ -52,6 +52,15 @@ export const MODELS: ModelSpec[] = [
 		compat: {"forceAdaptiveThinking": true, "supportsMidConvoSystemMessages": true, "supportsMidConvoToolChanges": true, "supportsStrictTools": true, "allowedFallbackModels": [{"provider": "anthropic", "model": "claude-opus-4-8", "cost": {"input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25}}, {"provider": "anthropic", "model": "claude-opus-5", "cost": {"input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25}}]},
 	},
 	{
+		id: "claude-opus-5-6",
+		name: "Claude Opus 5.6 (pi-sub)",
+		contextWindow: 1000000,
+		maxTokens: 128000,
+		cost: {"input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5},
+		thinkingLevelMap: {"minimal": null, "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max", "off": null},
+		compat: {"forceAdaptiveThinking": true, "supportsTemperature": false, "supportsMidConvoEffort": true, "supportsMidConvoSystemMessages": true, "supportsMidConvoToolChanges": true, "supportsStrictTools": true},
+	},
+	{
 		id: "claude-opus-5-5",
 		name: "Claude Opus 5.5 (pi-sub)",
 		contextWindow: 1000000,
@@ -103,6 +112,15 @@ export const MODELS: ModelSpec[] = [
 		maxTokens: 64000,
 		cost: {"input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25},
 		compat: {"supportsStrictTools": true},
+	},
+	{
+		id: "claude-sonnet-5-6",
+		name: "Claude Sonnet 5.6 (pi-sub)",
+		contextWindow: 1000000,
+		maxTokens: 128000,
+		cost: {"input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5},
+		thinkingLevelMap: {"minimal": null, "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max", "off": null},
+		compat: {"forceAdaptiveThinking": true, "supportsTemperature": false, "supportsMidConvoEffort": true, "supportsMidConvoSystemMessages": true, "supportsMidConvoToolChanges": true, "supportsStrictTools": true},
 	},
 	{
 		id: "claude-sonnet-5-5",
