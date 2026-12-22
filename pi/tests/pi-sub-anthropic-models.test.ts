@@ -9,7 +9,10 @@ import { MODELS } from "../agent/extensions/pi-sub-anthropic/models";
 const storePath = join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"), "models-store.json");
 
 /** Models we keep on purpose although the catalog doesn't list them. Add with a reason. */
-const ALLOWLIST: Record<string, string> = {};
+const ALLOWLIST: Record<string, string> = {
+	"claude-mythos-5-2": "upstream 0.1.13: Fable 5.2 for verified organizations; pi's catalog doesn't list Mythos",
+	"claude-mythos-5-1": "upstream 0.1.13: Fable 5.1 for verified organizations; pi's catalog doesn't list Mythos",
+};
 
 describe("pi-sub-anthropic model list vs pi's anthropic catalog", () => {
 	if (!existsSync(storePath)) {

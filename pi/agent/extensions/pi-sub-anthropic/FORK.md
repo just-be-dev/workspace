@@ -43,6 +43,9 @@ Anthropic and are not in pi's catalog.
   error `tool_result`, and orphan/duplicate results are dropped. A history that
   needs no repair is passed through as the same array, so the request and its
   cache prefix are unchanged. Tests: `pi/tests/pi-sub-anthropic-tool-pairing.test.ts`.
+  Upstream 0.1.12 added its own `repairToolPairing` in `convertMessages`; this
+  one is kept instead (it also drops orphan/duplicate results and leaves an
+  intact history as the same array, so the cache prefix never moves).
 - **Cache retention** (`stream.ts` `resolveCacheRetention`/`cacheControlFor`).
   Mirrors pi-ai's anthropic provider: the `cacheRetention` stream option, else
   `PI_CACHE_RETENTION=long`, picks the TTL. `long` sends `ttl: "1h"` on every
@@ -52,6 +55,10 @@ Anthropic and are not in pi's catalog.
   window follows the same env var. Upstream always sent plain `ephemeral`, so
   Helm captains (started with `long`) re-wrote their whole history after any
   5-60 min gap.
+- **Model catalog** (`models.ts`) mirrors pi's anthropic catalog
+  (`~/.pi/agent/models-store.json`; `pi/tests/pi-sub-anthropic-models.test.ts`
+  diffs against it), not upstream's list. Upstream's Mythos 5.2/5.1 are kept as
+  allowlisted extras with the same specs as Fable 5.2/5.1.
 - **Regression tests** in `pi/tests/pi-sub-anthropic-cache.test.ts` send
   agent-loop requests through the real stream with a fake `fetch` and check
   the breakpoint layout, including that each request reads the previous one
@@ -60,7 +67,11 @@ Anthropic and are not in pi's catalog.
 
 ## Updating from upstream
 
+<<<<<<< HEAD
 Diff a new upstream release against 0.1.13, carry its changes over by hand, keep
+=======
+Diff a new upstream release against 0.1.13 (upstream commit 721a229), carry its changes over by hand, keep
+>>>>>>> 5b4ff25 (pi-sub-anthropic: merge upstream 0.1.13 (Mythos 5.2/5.1))
 the fixes above (or drop it if upstream fixed the same bug), and bump the version
 at the top of this file. Restart pi afterwards; `/reload` doesn't re-import
 providers.

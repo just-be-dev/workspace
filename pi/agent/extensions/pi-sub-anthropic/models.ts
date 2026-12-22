@@ -42,6 +42,27 @@ export const MODELS: ModelSpec[] = [
 		thinkingLevelMap: {"xhigh": "xhigh", "max": "max", "off": null},
 		compat: {"forceAdaptiveThinking": true, "supportsMidConvoEffort": true, "supportsMidConvoSystemMessages": true, "supportsMidConvoToolChanges": true, "supportsStrictTools": true},
 	},
+	// Mythos = the same model as Fable at the same price, for organizations
+	// verified through Anthropic's programs (upstream 0.1.13). Not in pi's
+	// catalog (allowlisted in the models test); unverified accounts get an error.
+	{
+		id: "claude-mythos-5-2",
+		name: "Claude Mythos 5.2 (pi-sub)",
+		contextWindow: 1000000,
+		maxTokens: 128000,
+		cost: {"input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10},
+		thinkingLevelMap: {"xhigh": "xhigh", "max": "max", "off": null},
+		compat: {"forceAdaptiveThinking": true, "supportsMidConvoEffort": true, "supportsMidConvoSystemMessages": true, "supportsMidConvoToolChanges": true, "supportsStrictTools": true, "allowedFallbackModels": [{"provider": "anthropic", "model": "claude-opus-5", "cost": {"input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25}}]},
+	},
+	{
+		id: "claude-mythos-5-1",
+		name: "Claude Mythos 5.1 (pi-sub)",
+		contextWindow: 1000000,
+		maxTokens: 128000,
+		cost: {"input": 10, "output": 50, "cacheRead": 0.25, "cacheWrite": 12.5},
+		thinkingLevelMap: {"xhigh": "xhigh", "max": "max", "off": null},
+		compat: {"forceAdaptiveThinking": true, "supportsMidConvoEffort": true, "supportsMidConvoSystemMessages": true, "supportsMidConvoToolChanges": true, "supportsStrictTools": true},
+	},
 	{
 		id: "claude-fable-5",
 		name: "Claude Fable 5 (pi-sub)",
