@@ -1,14 +1,15 @@
 # pi-sub-anthropic (local fork)
 
 Vendored from [`pi-sub-anthropic`](https://github.com/spksoft/pi-sub-anthropic)
-**0.1.13** (MIT, see `LICENSE`) so `pi update` can't replace it. It loads as a
+**0.1.14** (MIT, see `LICENSE`) so `pi update` can't replace it. It loads as a
 plain extension directory, so it must NOT also be listed in `packages`, or the
 provider registers twice.
 
 Upstream 0.1.12/0.1.13 were reviewed without code changes: the fork already has
 the tool-pairing repair (`tool-pairing.ts`) and the pi 1.8.0 catalog sync. The
 Mythos 5.2/5.1 entries were not taken: they need an organization verified by
-Anthropic and are not in pi's catalog.
+Anthropic and are not in pi's catalog. Upstream 0.1.14 only adds Opus 5.6 and
+Sonnet 5.6, which `models.ts` already has.
 
 ## Changes from upstream
 
@@ -67,7 +68,7 @@ Anthropic and are not in pi's catalog.
 
 ## Updating from upstream
 
-Diff a new upstream release against 0.1.13 (upstream commit 721a229), carry its changes over by hand, keep
+Diff a new upstream release against 0.1.14, carry its changes over by hand, keep
 the fixes above (or drop it if upstream fixed the same bug), and bump the version
 at the top of this file. Restart pi afterwards; `/reload` doesn't re-import
 providers.

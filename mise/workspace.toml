@@ -9,17 +9,17 @@ pitchfork = "latest"                             # daemonize/supervise backgroun
 "github:vercel-labs/agent-desktop" = "latest"    # computer use via the OS accessibility tree (skill: skills/agent-desktop)
 ripgrep = "latest"                               # rg on the global PATH: context-mode's ctx_execute sandbox can't see pi's bundled ~/.pi/agent/bin/rg
 node = "26.15.1"
-rust = "1.100.1"
+rust = "1.101.0"
 
 # macOS-only: omarchy already provides these on Linux, so scoping avoids shadowing.
 neovim = { version = "latest", os = ["macos"] }
 gh = { version = "latest", os = ["macos"] }
 "aqua:anthropics/claude-code" = { version = "latest", os = ["macos"] }
-fzf = { version = "0.76.0", os = ["macos"] }
-lazygit = { version = "0.68.0", os = ["macos"] }
+fzf = { version = "0.77.0", os = ["macos"] }
+lazygit = { version = "0.69.0", os = ["macos"] }
 zoxide = { version = "latest", os = ["macos"] }    # `z` (fish/conf.d/tools.fish)
 eza = { version = "latest", os = ["macos"] }       # `ls` wrapper (fish/functions/ls.fish)
 bat = { version = "latest", os = ["macos"] }       # `cat` wrapper (fish/functions/cat.fish)
 fd = { version = "latest", os = ["macos"] }
 delta = { version = "latest", os = ["macos"] }     # git pager
-"npm:@openai/codex" = "0.179.0"
+"npm:@openai/codex" = "0.180.0"
