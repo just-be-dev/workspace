@@ -27,10 +27,14 @@ zprofile = "shims"
 
 [bootstrap.hooks.post-tools]
 run = '''
+# Rendered by mise. Not $MISE_PROJECT_ROOT: mise doesn't set it for bootstrap
+# hooks, so it can leak in from another project (e.g. an app started by its task).
+root="{{config_root}}"
+
 # Pi defaults/preferences and MCP config stay machine-local. Seed once, migrate
 # legacy links, and reconcile the repo-managed packages and MCP servers on
 # every bootstrap.
-sh "${MISE_PROJECT_ROOT:-$PWD}/pi/seed-settings.sh" || exit 1
+sh "$root/pi/seed-settings.sh" || exit 1
 
 # Git alias used by the `grmb` fish abbreviation: delete local branches whose
 # upstream is gone. Use delta as the pager when it's installed.
@@ -79,15 +83,15 @@ if [ "$(uname)" = "Darwin" ]; then
   # already set; macOS asks to confirm each change. Needs the Xcode CLT for
   # `swift` (checked first: /usr/bin/swift would otherwise pop the CLT installer).
   if ls -d /Applications/Rex*.app >/dev/null 2>&1; then
-    if sh "${MISE_PROJECT_ROOT:-$PWD}/rex/launcher/build.sh" && xcode-select -p >/dev/null 2>&1; then
-      swift "${MISE_PROJECT_ROOT:-$PWD}/rex/set-default-terminal.swift" ||
+    if sh "$root/rex/launcher/build.sh" && xcode-select -p >/dev/null 2>&1; then
+      swift "$root/rex/set-default-terminal.swift" ||
         echo "warn: could not make Rex the default terminal" >&2
     else
       echo "warn: skipped Rex default terminal (launcher build failed or no Xcode CLT)" >&2
     fi
   fi
   mkdir -p "$HOME/.config/ghostty"
-  ghostty_source="${MISE_PROJECT_ROOT:-$PWD}/ghostty/config"
+  ghostty_source="$root/ghostty/config"
   ghostty_target="$HOME/.config/ghostty/config"
   if ! cmp -s "$ghostty_source" "$ghostty_target"; then
     cp "$ghostty_source" "$ghostty_target"
