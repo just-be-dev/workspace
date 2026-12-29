@@ -1,6 +1,6 @@
 ---
 name: effect-setup
-description: Bootstrap or align an Effect 4 project to the house setup — Effect 4 RC deps, tsgo + effect-tsgo patch, @effect/language-service tsconfig plugin, and the effect-solutions consultation rule. Use when a project needs Effect installed for the first time, when migrating from Effect 3 to Effect 4, or when adding tsgo config to an existing Effect 4 project.
+description: Bootstrap or align an Effect 4 project to the house setup — Effect 4 deps, TypeScript 7 (`tsc`) + effect-tsgo patch, @effect/language-service tsconfig plugin, and the effect-solutions consultation rule. Use when a project needs Effect installed for the first time, when migrating from Effect 3 to Effect 4, or when adding effect-tsgo config to an existing Effect 4 project.
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, AskUserQuestion
 user-invocable: true
 ---
@@ -9,8 +9,8 @@ user-invocable: true
 
 Bootstrap or repair an Effect 4 project
 
-- **Effect 4 RC** (`effect@rc`, `@effect/platform-*`) — not Effect 3 stable and not the `latest` dist-tag while v4 is on `rc`.
-- **`tsgo`** (TypeScript 7's native Go-based toolchain) for type-checking, patched for Effect via `effect-tsgo patch` from `@effect/tsgo`.
+- **Effect 4 stable** (`effect@^4`, `@effect/platform-*` at the same version) — not Effect 3, and not the `rc` dist-tag, which is older than `latest` now.
+- **TypeScript 7** (the native Go-based `tsc`) for type-checking, patched for Effect via `effect-tsgo patch` from `@effect/tsgo`.
 - **`@effect/language-service`** as a tsconfig plugin so editors get Effect-aware diagnostics and refactors.
 - **Bare-module imports** (`import * as Effect from "effect/Effect"`), not `import { Effect } from "effect"`.
 - **`effect-solutions`** is consulted before writing Effect code — record this in `AGENTS.md`.
@@ -40,22 +40,22 @@ If the project already has `effect@3.x` installed, ask before bumping to Effect 
 
 ### Step 3 — Apply each piece
 
-#### 3a. `package.json` — Effect 4 RC deps + scripts
+#### 3a. `package.json` — Effect 4 deps + scripts
 
-Target shape (recommend pulling the `rc` dist-tag for Effect 4 while v4 is in release candidate):
+Target shape:
 
 ```json
 {
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "prepare": "effect-tsgo patch"
   },
   "devDependencies": {
-    "@effect/tsgo": "^0.19.0",
-    "typescript": "7.0.2"
+    "@effect/tsgo": "^0.81.1",
+    "typescript": "7.1.2"
   },
   "dependencies": {
-    "effect": "rc"
+    "effect": "^4.2.2"
   }
 }
 ```
@@ -65,27 +65,27 @@ For React projects, also add:
 ```json
 {
   "dependencies": {
-    "@effect/atom-react": "rc"
+    "@effect/atom-react": "^4.2.2"
   }
 }
 ```
 
-For Bun/Node platform packages, use the matching Effect 4 RC platform packages:
+For Bun/Node platform packages, use the platform packages at the same version as `effect`:
 
 ```json
 {
   "dependencies": {
-    "@effect/platform-bun": "rc",
-    "@effect/platform-node": "rc"
+    "@effect/platform-bun": "^4.2.2",
+    "@effect/platform-node": "^4.2.2"
   }
 }
 ```
 
 Critical notes:
 
-- `prepare: "effect-tsgo patch"` runs automatically after `bun install`. This patches the `tsgo` binary to understand Effect's type-level constructs. Without it, `tsgo --noEmit` reports spurious errors on Effect code.
-- `tsgo` ships with stable `typescript@7` — pin the current stable release (`7.0.2`) as a devDependency. The old `@typescript/native-preview` package is no longer needed.
-- After editing `package.json`, run `bun install` so the `prepare` hook fires and patches tsgo.
+- `prepare: "effect-tsgo patch"` runs automatically after `bun install`. This patches TypeScript's native `tsc` binary to understand Effect's type-level constructs. Without it, `tsc --noEmit` reports spurious errors on Effect code.
+- `typescript@7` ships the native compiler as `tsc` (there is no `tsgo` binary) — pin the current stable release (`7.1.2`) as a devDependency, and only raise it to a version `@effect/tsgo` supports. The old `@typescript/native-preview` package is no longer needed.
+- After editing `package.json`, run `bun install` so the `prepare` hook fires and patches `tsc`.
 
 #### 3b. `tsconfig.json` — language service plugin
 
@@ -113,7 +113,10 @@ Critical notes:
     "noImplicitOverride": true,
 
     "plugins": [
-      { "name": "@effect/language-service" }
+      {
+        "name": "@effect/language-service",
+        "diagnosticSeverity": { "unstableApiUsage": "suggestion" }
+      }
     ]
   }
 }
@@ -123,6 +126,7 @@ Key bits to preserve when merging into an existing tsconfig:
 
 - The `$schema` line — it gives the user JSON-schema completion for Effect-aware tsconfig fields.
 - `plugins: [{ "name": "@effect/language-service" }]` — required for editor refactors like "Add missing yield\*", "Add tag annotation", etc.
+- `diagnosticSeverity.unstableApiUsage: "suggestion"` — Effect warnings fail `tsc --noEmit`, and Atom, AtomRegistry and the platform `runMain` are all marked unstable, so at the default `warning` ordinary code fails the typecheck.
 - `verbatimModuleSyntax: true` and `module: "Preserve"` — Effect 4 ships with explicit `import type` discipline; these settings keep the bundler honest.
 - `noUncheckedIndexedAccess: true` — Effect's `Schema` and `Match` patterns assume this.
 
@@ -172,14 +176,14 @@ Effect 4 ships with deeply-nested module paths. The house style is bare-module i
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import * as Atom from "effect/unstable/reactivity/Atom";
-import * as AtomRegistry from "effect/unstable/reactivity/AtomRegistry";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 // ❌ Avoid (works, but bigger bundles + slower TS)
 import { Effect, Layer, Schema } from "effect";
 ```
 
-Atom/AtomRegistry live under `effect/unstable/reactivity/` in Effect 4 — that's not a typo, the API is still stabilizing.
+Atom/AtomRegistry live under `effect/reactivity/` in Effect 4 (the release candidates had them under `effect/unstable/`).
 
 ## What this skill does NOT do
 
@@ -193,7 +197,7 @@ If the user wants everything wired from scratch with no existing code:
 
 | File | Purpose |
 |------|---------|
-| `package.json` | Effect 4 RC deps + `typecheck` / `prepare` scripts |
+| `package.json` | Effect 4 deps + `typecheck` / `prepare` scripts |
 | `tsconfig.json` | `@effect/language-service` plugin, strict opts |
 | `AGENTS.md` | effect-solutions rule |
 | `bunfig.toml` (optional) | Bun preload stubs if targeting Workers |
